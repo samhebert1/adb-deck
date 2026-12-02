@@ -63,6 +63,8 @@ func (e *Engine) StartScrcpy(opts ScrcpyOptions) (*ScrcpySession, error) {
 	}
 
 	cmd := exec.Command(e.ScrcpyPath, args...)
+	cmd.Env = e.commandEnv()
+	hideConsoleWindow(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("failed to start scrcpy: %w", err)
 	}

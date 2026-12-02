@@ -15,7 +15,9 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -24,6 +26,21 @@ import (
 	"adb-deck/tui"
 	"adb-deck/web"
 )
+
+func openBrowser(targetURL string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", targetURL)
+	case "darwin":
+		cmd = exec.Command("open", targetURL)
+	default:
+		cmd = exec.Command("xdg-open", targetURL)
+	}
+	if err := cmd.Start(); err != nil {
+		log.Printf("Could not auto-open browser: %v", err)
+	}
+}
 
 func generateAuthToken() string {
 	b := make([]byte, 16)
@@ -56,9 +73,14 @@ func main() {
 	noAuth := flag.Bool("no-auth", false, "Disable token authentication (not recommended)")
 	allowedOrigins := flag.String("allowed-origins", "", "Comma-separated extra allowed origins (e.g. https://adbdeck.example.com)")
 	webDir := flag.String("web-dir", "", "Optional local directory to serve web assets live from disk")
+	autoOpen := flag.Bool("open", true, "Automatically open the web dashboard in your default browser")
 	flag.Parse()
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	engine := core.NewEngine()
+	engine.EnsureMDNS(ctx)
 
 	if *modeTUI {
 		if err := tui.Run(engine); err != nil {
@@ -66,9 +88,6 @@ func main() {
 		}
 		return
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	var webFS fs.FS = web.Assets
 	if *webDir != "" {
@@ -94,6 +113,9 @@ func main() {
 	}
 
 	srv := bridge.NewServer(engine, webFS, bindHost, *port, sec)
+	if *autoOpen {
+		srv.OnReady = openBrowser
+	}
 	if err := srv.Start(ctx); err != nil {
 		log.Fatalf("Bridge server error: %v", err)
 	}

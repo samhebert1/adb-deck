@@ -42,3 +42,9 @@ Central tracking record for completed deliverables and upcoming milestones acros
 - [ ] Bundle `adb-deck`, `adb`, and `scrcpy` into signed platform installers (`winget` / MSI on Windows, Homebrew / `.dmg` on macOS).
 - [ ] Evaluate optional in-browser `scrcpy` video/WebCodecs canvas streaming over WebSocket/WebUSB as an alternative to the native host `scrcpy` window.
 - [ ] Add local TLS / Tailscale setup docs for secure `--lan` wireless usage on shared networks.
+
+### Misc
+- [ ] We should package and prepare the web front end as a progressive web app, to enable the prompt for chrome to download the front end site as a standalone installable app. This will require additional configuration of the web app to support offline access and local network access, as well as the generation of a web app manifest file and a service worker.
+- [ ] We should investigate the use of a web workers, to handle the WebUSB API calls, to prevent the main UI from becoming unresponsive during long running operations.                                                                                                     
+- [ ] add a minimalist, discrete footer text at the bottom of the application, indicating that the application is running locally and that the user should not share the url with anyone else. The listed authors should be @Samuel Hebert @Antigravity.
+- [ ] Potential 🐛 bug: the QR code fails to load and display when attempting to initiate a new conneciton using wireless debugging. The environment is the github.io page.

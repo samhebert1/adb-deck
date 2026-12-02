@@ -33,12 +33,13 @@ type SecurityConfig struct {
 
 // Server is the WebSocket + HTTP bridge that connects browser clients to the shared ADB core.
 type Server struct {
-	Engine         *core.Engine // Shared ADB/scrcpy engine backing REST and WebSocket endpoints
-	WebFS          fs.FS        // Static web UI filesystem (embedded web.Assets or os.DirFS)
-	Host           string       // Bind interface address (e.g. 127.0.0.1 or 0.0.0.0)
-	Port           int          // TCP listen port
-	AuthToken      string       // Required bearer/query token when non-empty
-	AllowedOrigins []string     // Normalized extra allowed origins
+	Engine         *core.Engine     // Shared ADB/scrcpy engine backing REST and WebSocket endpoints
+	WebFS          fs.FS            // Static web UI filesystem (embedded web.Assets or os.DirFS)
+	Host           string           // Bind interface address (e.g. 127.0.0.1 or 0.0.0.0)
+	Port           int              // TCP listen port
+	AuthToken      string           // Required bearer/query token when non-empty
+	AllowedOrigins []string         // Normalized extra allowed origins
+	OnReady        func(url string) // Optional callback invoked once the TCP listener is bound
 
 	upgrader websocket.Upgrader
 	mu       sync.Mutex
@@ -153,33 +154,47 @@ func (s *Server) Start(ctx context.Context) error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+
+	displayHost := s.Host
+	if displayHost == "0.0.0.0" || displayHost == "" {
+		displayHost = "127.0.0.1"
+	}
+	localURL := fmt.Sprintf("http://%s:%d/", displayHost, s.Port)
+	if s.AuthToken != "" {
+		localURL = fmt.Sprintf("http://%s:%d/?token=%s", displayHost, s.Port, s.AuthToken)
+	}
+
 	log.Printf("ADB Deck Bridge listening on http://%s", addr)
 	if s.AuthToken != "" {
 		log.Printf("Auth Token: %s", s.AuthToken)
+		log.Printf("Local URL:  %s", localURL)
 		if s.Host == "0.0.0.0" {
-			log.Printf("Local URL:  http://127.0.0.1:%d/?token=%s", s.Port, s.AuthToken)
 			for _, ip := range LocalIPs() {
 				log.Printf("LAN URL:    http://%s:%d/?token=%s", ip, s.Port, s.AuthToken)
 			}
-		} else {
-			log.Printf("Local URL:  http://%s:%d/?token=%s", s.Host, s.Port, s.AuthToken)
 		}
 	} else {
 		log.Printf("WARNING: Token authentication is disabled (--no-auth)")
+		log.Printf("Local URL:  %s", localURL)
 		if s.Host == "0.0.0.0" {
-			log.Printf("Local URL:  http://127.0.0.1:%d/", s.Port)
 			for _, ip := range LocalIPs() {
 				log.Printf("LAN URL:    http://%s:%d/", ip, s.Port)
 			}
-		} else {
-			log.Printf("Local URL:  http://%s:%d/", s.Host, s.Port)
 		}
 	}
 	if len(s.AllowedOrigins) > 0 {
 		log.Printf("Allowed Origins: %s", strings.Join(s.AllowedOrigins, ", "))
 	}
 
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if s.OnReady != nil {
+		go s.OnReady(localURL)
+	}
+
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
 	return nil

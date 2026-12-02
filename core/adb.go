@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -29,10 +31,13 @@ type Device struct {
 // Engine is the shared ADB/scrcpy core used by both the TUI and the WebSocket bridge.
 // It satisfies [ADBController] and coordinates child processes safely across goroutines.
 type Engine struct {
-	ADBPath    string // Resolved path or binary name for the adb CLI
-	ScrcpyPath string // Resolved path or binary name for the scrcpy CLI
+	ADBPath       string // Resolved path or binary name for the adb CLI
+	ScrcpyPath    string // Resolved path or binary name for the scrcpy CLI
+	ADBServerPort string // Non-empty when using an isolated ADB server port (e.g. "5038")
+	MDNSFallback  bool   // True when auto-fallback bypassed an mDNS-less port 5037 server
 
 	mu            sync.RWMutex
+	adbEnv        []string                  // Extra environment overrides for adb/scrcpy child processes
 	scrcpyProcs   map[string]*ScrcpySession // Keyed by Device.Serial
 	activePairing *PairingSession           // Most recent QR pairing session (may be waiting/paired/cancelled)
 }
@@ -54,6 +59,64 @@ func NewEngine() *Engine {
 	}
 }
 
+// commandEnv builds the environment for adb and scrcpy child processes,
+// applying any active isolated ADB server / OpenScreen mDNS overrides and
+// pinning ADB=<ADBPath> so scrcpy never spawns a mismatched bundled adb.
+func (e *Engine) commandEnv() []string {
+	e.mu.RLock()
+	extra := append([]string(nil), e.adbEnv...)
+	adbPath := e.ADBPath
+	e.mu.RUnlock()
+
+	env := os.Environ()
+	if adbPath != "" && adbPath != "adb" {
+		env = append(env, "ADB="+adbPath)
+	}
+	env = append(env, extra...)
+	return env
+}
+
+// EnsureMDNS verifies that the active ADB server supports mDNS discovery
+// (required for Android 11+ Wireless Debugging QR pairing). When another app
+// such as Google Play Games or a legacy emulator occupies port 5037 with mDNS
+// disabled, EnsureMDNS automatically switches ADB Deck to an isolated
+// OpenScreen-enabled ADB server on port 5038 without disrupting port 5037.
+func (e *Engine) EnsureMDNS(ctx context.Context) {
+	if os.Getenv("ANDROID_ADB_SERVER_PORT") != "" || os.Getenv("ADB_SERVER_SOCKET") != "" {
+		return
+	}
+	if _, err := exec.LookPath(e.ADBPath); err != nil {
+		return
+	}
+
+	checkCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	out, err := e.RunADB(checkCtx, "mdns", "check")
+	cancel()
+
+	lower := strings.ToLower(out)
+	if err == nil && strings.Contains(lower, "mdns daemon version") && !strings.Contains(lower, "unavailable") {
+		return
+	}
+
+	const fallbackPort = "5038"
+	log.Printf("Default ADB server lacks mDNS (%s); switching ADB Deck to isolated OpenScreen server on port %s", strings.TrimSpace(out), fallbackPort)
+
+	e.mu.Lock()
+	e.ADBServerPort = fallbackPort
+	e.MDNSFallback = true
+	e.adbEnv = []string{
+		"ANDROID_ADB_SERVER_PORT=" + fallbackPort,
+		"ADB_MDNS_OPENSCREEN=1",
+	}
+	e.mu.Unlock()
+
+	startCtx, startCancel := context.WithTimeout(ctx, 8*time.Second)
+	defer startCancel()
+	if startOut, startErr := e.RunADB(startCtx, "start-server"); startErr != nil {
+		log.Printf("Warning: isolated ADB server on port %s failed to pre-start: %v (%s)", fallbackPort, startErr, startOut)
+	}
+}
+
 // StatusSummary returns binary paths and basic tool availability.
 func (e *Engine) StatusSummary() map[string]any {
 	adbOK := false
@@ -64,11 +127,24 @@ func (e *Engine) StatusSummary() map[string]any {
 	if _, err := exec.LookPath(e.ScrcpyPath); err == nil {
 		scrcpyOK = true
 	}
+	e.mu.RLock()
+	port := e.ADBServerPort
+	fallback := e.MDNSFallback
+	e.mu.RUnlock()
+	if port == "" {
+		if envPort := os.Getenv("ANDROID_ADB_SERVER_PORT"); envPort != "" {
+			port = envPort
+		} else {
+			port = "5037"
+		}
+	}
 	return map[string]any{
-		"adbPath":    e.ADBPath,
-		"adbReady":   adbOK,
-		"scrcpyPath": e.ScrcpyPath,
-		"scrcpyReady": scrcpyOK,
+		"adbPath":       e.ADBPath,
+		"adbReady":      adbOK,
+		"adbServerPort": port,
+		"mdnsFallback":  fallback,
+		"scrcpyPath":    e.ScrcpyPath,
+		"scrcpyReady":   scrcpyOK,
 	}
 }
 
@@ -80,6 +156,8 @@ func (e *Engine) RunADB(ctx context.Context, args ...string) (string, error) {
 		defer cancel()
 	}
 	cmd := exec.CommandContext(ctx, e.ADBPath, args...)
+	cmd.Env = e.commandEnv()
+	hideConsoleWindow(cmd)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
