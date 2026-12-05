@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"net"
 	"strings"
 	"time"
 
@@ -131,14 +132,30 @@ func (e *Engine) watchQRPairing(ctx context.Context, session *PairingSession) {
 			for _, svc := range services {
 				if strings.Contains(svc.Type, "_adb-tls-pairing") && svc.Name == session.ServiceName {
 					out, pairErr := e.RunADB(ctx, "pair", svc.Address, session.Password)
-					e.mu.Lock()
 					if pairErr != nil {
+						e.mu.Lock()
 						session.Status = "error"
 						session.Message = fmt.Sprintf("Pairing failed (%s): %s", svc.Address, out)
+						e.mu.Unlock()
+						return
+					}
+
+					e.mu.Lock()
+					session.PairedAddr = svc.Address
+					session.Message = fmt.Sprintf("Paired with %s — connecting to device...", svc.Address)
+					e.mu.Unlock()
+
+					connectCtx, connectCancel := context.WithTimeout(context.Background(), 10*time.Second)
+					connectedAddr, connErr := e.autoConnectAfterPair(connectCtx, svc.Address)
+					connectCancel()
+
+					e.mu.Lock()
+					session.Status = "paired"
+					if connErr == nil && connectedAddr != "" {
+						session.PairedAddr = connectedAddr
+						session.Message = fmt.Sprintf("Paired & connected to %s!", connectedAddr)
 					} else {
-						session.Status = "paired"
-						session.PairedAddr = svc.Address
-						session.Message = fmt.Sprintf("Paired with %s! %s", svc.Address, out)
+						session.Message = fmt.Sprintf("Paired with %s! %s (Auto-connect pending — keep Wireless debugging open or connect manually.)", svc.Address, out)
 					}
 					e.mu.Unlock()
 					return
@@ -160,11 +177,88 @@ func (e *Engine) GetPairingSession() *PairingSession {
 	return &cp
 }
 
-// PairWithCode pairs directly using a phone's IP:port and 6-digit pairing code.
+// autoConnectAfterPair bridges Android 11+'s two-step wireless flow:
+// `adb pair` only establishes TLS trust on the ephemeral pairing port, so we
+// poll `_adb-tls-connect._tcp` mDNS services for the matching device IP and
+// run `adb connect` automatically so the device appears in `adb devices`.
+func (e *Engine) autoConnectAfterPair(ctx context.Context, pairedAddr string) (string, error) {
+	pairedIP, _, _ := net.SplitHostPort(strings.TrimSpace(pairedAddr))
+	ticker := time.NewTicker(750 * time.Millisecond)
+	defer ticker.Stop()
+
+	tryOnce := func() (string, bool) {
+		// 1. Check if ADB already auto-connected the wireless device
+		if devs, err := e.ListDevices(ctx); err == nil {
+			for _, d := range devs {
+				if d.State == "device" && d.Transport == "wireless" {
+					if pairedIP == "" || strings.Contains(d.Serial, pairedIP) || strings.Contains(d.Serial, "_adb-tls-connect") {
+						return d.Serial, true
+					}
+				}
+			}
+		}
+
+		// 2. Discover `_adb-tls-connect._tcp` via mDNS and connect explicitly
+		services, err := e.DiscoverMDNS(ctx)
+		if err != nil {
+			return "", false
+		}
+		var fallbackAddr string
+		var targetAddr string
+		for _, svc := range services {
+			if !strings.Contains(svc.Type, "_adb-tls-connect") {
+				continue
+			}
+			svcIP, _, _ := net.SplitHostPort(svc.Address)
+			if pairedIP != "" && svcIP == pairedIP {
+				targetAddr = svc.Address
+				break
+			}
+			if fallbackAddr == "" {
+				fallbackAddr = svc.Address
+			}
+		}
+		if targetAddr == "" {
+			targetAddr = fallbackAddr
+		}
+		if targetAddr == "" {
+			return "", false
+		}
+
+		out, err := e.RunADB(ctx, "connect", targetAddr)
+		if err == nil && (strings.Contains(strings.ToLower(out), "connected to") || strings.Contains(strings.ToLower(out), "already connected")) {
+			return targetAddr, true
+		}
+		return "", false
+	}
+
+	if addr, ok := tryOnce(); ok {
+		return addr, nil
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-ticker.C:
+			if addr, ok := tryOnce(); ok {
+				return addr, nil
+			}
+		}
+	}
+}
+
+// PairWithCode pairs directly using a phone's IP:port and 6-digit pairing code,
+// then automatically discovers and connects to the device's `_adb-tls-connect` port.
 func (e *Engine) PairWithCode(ctx context.Context, hostPort, code string) (string, error) {
-	out, err := e.RunADB(ctx, "pair", strings.TrimSpace(hostPort), strings.TrimSpace(code))
+	addr := strings.TrimSpace(hostPort)
+	out, err := e.RunADB(ctx, "pair", addr, strings.TrimSpace(code))
 	if err != nil {
 		return out, fmt.Errorf("adb pair failed: %w (%s)", err, out)
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if connectedAddr, connErr := e.autoConnectAfterPair(connectCtx, addr); connErr == nil && connectedAddr != "" {
+		return fmt.Sprintf("%s (connected to %s)", strings.TrimSpace(out), connectedAddr), nil
 	}
 	return out, nil
 }
