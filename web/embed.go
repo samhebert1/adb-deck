@@ -8,7 +8,7 @@ package web
 
 import "embed"
 
-// Assets embeds the live web dashboard directly into the Go binary.
+// Assets embeds the live web dashboard and PWA shell directly into the Go binary.
 //
-//go:embed index.html style.css app.js webusb.js
+//go:embed index.html style.css app.js webusb.js manifest.webmanifest sw.js icons/*
 var Assets embed.FS

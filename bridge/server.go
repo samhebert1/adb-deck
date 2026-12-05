@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,6 +25,10 @@ import (
 
 // Version is the bridge protocol/server version reported by /api/ping.
 const Version = "0.2.0"
+
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // SecurityConfig controls bearer token authentication and Origin allowlist enforcement.
 type SecurityConfig struct {

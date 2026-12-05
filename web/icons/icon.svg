@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A8A" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)" />
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="6" />
+  <!-- Desktop / Host Monitor -->
+  <path d="M126 164c0-15.5 12.5-28 28-28h196c15.5 0 28 12.5 28 28v16h-32v-12H158v144h94v32H112c-11 0-20-9-20-20v-12h34V164z" fill="#FFFFFF" />
+  <!-- Phone / Android Device -->
+  <rect x="278" y="204" width="122" height="172" rx="22" fill="#FFFFFF" />
+  <rect x="296" y="228" width="86" height="114" rx="8" fill="#172554" />
+  <!-- Live Bridge Status Dot -->
+  <circle cx="339" cy="360" r="7" fill="#2563EB" />
+  <circle cx="339" cy="285" r="18" fill="url(#accent)" />
+  <path d="M331 285l6 6 12-13" fill="none" stroke="#052E16" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

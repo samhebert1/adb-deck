@@ -128,6 +128,10 @@ function applyTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
   state.theme = next;
   document.documentElement.setAttribute("data-theme", next);
+  const themeColorMeta = document.getElementById("themeColorMeta");
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute("content", next === "light" ? "#F8F9FC" : "#121212");
+  }
   try {
     localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch (_) {}
@@ -1738,8 +1742,101 @@ async function initConnectionMode() {
   setMode("webusb");
 }
 
+// --- Progressive Web App (Service Worker & Install Modal) ---
+
+const PWA_DISMISS_STORAGE_KEY = "adb_deck_pwa_dismissed";
+
+function initPWA() {
+  if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {
+        // Non-fatal if SW registration is unavailable in restricted contexts.
+      });
+    });
+  }
+
+  let deferredInstallPrompt = null;
+  let modalTimer = null;
+  const installBtn = document.getElementById("installPwaBtn");
+  const modal = document.getElementById("pwaInstallModal");
+  const confirmBtn = document.getElementById("confirmPwaInstallBtn");
+  const notNowBtn = document.getElementById("dismissPwaNowBtn");
+  const closeBtn = document.getElementById("closePwaModalBtn");
+  const foreverBtn = document.getElementById("dismissPwaForeverBtn");
+
+  const isStandalone = () =>
+    window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+  const isDismissedForever = () => {
+    try {
+      return localStorage.getItem(PWA_DISMISS_STORAGE_KEY) === "1";
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const openInstallModal = () => {
+    if (!modal || !deferredInstallPrompt || isStandalone()) return;
+    modal.classList.remove("hidden");
+  };
+
+  const closeInstallModal = () => {
+    if (modal) modal.classList.add("hidden");
+  };
+
+  const triggerNativeInstall = async () => {
+    if (!deferredInstallPrompt) return;
+    closeInstallModal();
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } finally {
+      deferredInstallPrompt = null;
+      if (installBtn) installBtn.classList.add("hidden");
+    }
+  };
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (installBtn) installBtn.classList.remove("hidden");
+
+    if (!isStandalone() && !isDismissedForever()) {
+      clearTimeout(modalTimer);
+      modalTimer = setTimeout(openInstallModal, 1000);
+    }
+  });
+
+  if (installBtn) installBtn.addEventListener("click", triggerNativeInstall);
+  if (confirmBtn) confirmBtn.addEventListener("click", triggerNativeInstall);
+  if (notNowBtn) notNowBtn.addEventListener("click", closeInstallModal);
+  if (closeBtn) closeBtn.addEventListener("click", closeInstallModal);
+  if (foreverBtn) {
+    foreverBtn.addEventListener("click", () => {
+      try {
+        localStorage.setItem(PWA_DISMISS_STORAGE_KEY, "1");
+      } catch (_) {}
+      closeInstallModal();
+    });
+  }
+  if (modal) {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeInstallModal();
+    });
+  }
+
+  window.addEventListener("appinstalled", () => {
+    clearTimeout(modalTimer);
+    deferredInstallPrompt = null;
+    closeInstallModal();
+    if (installBtn) installBtn.classList.add("hidden");
+    toast("ADB Deck installed as an app");
+  });
+}
+
 // Initialize
 initTheme();
+initPWA();
 initAuthAndBridgeConfig();
 renderOEM("pixel");
 setWizardStep(1);

@@ -108,9 +108,9 @@
 }
 
 :root {
-  --font-headline: "Afacad Flux", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-headline: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-body: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --radius-sm: 6px;
   --radius: 8px;

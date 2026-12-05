@@ -3,7 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" id="themeColorMeta" content="#121212" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ADB Deck" />
   <title>ADB Deck — Live Bridge &amp; WebUSB Control</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <script>
     (function () {
       try {
@@ -15,7 +22,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&amp;display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -94,6 +101,11 @@
           </div>
 
           <div class="header-actions">
+            <button id="installPwaBtn" class="header-chip hidden" type="button" aria-label="Install ADB Deck as an app">
+              <span class="material-symbols-outlined icon-sm" aria-hidden="true">install_desktop</span>
+              <span class="header-chip-label">Install App</span>
+            </button>
+
             <button id="themeToggleBtn" class="header-chip theme-toggle-btn" type="button" aria-label="Switch color theme to light mode (currently dark mode)" aria-pressed="false">
               <span id="themeToggleIcon" class="material-symbols-outlined" aria-hidden="true">light_mode</span>
               <span id="themeToggleLabel" class="header-chip-label">Light mode</span>
@@ -615,6 +627,41 @@
           <div class="btn-row">
             <button id="cancelBridgeModalBtn" class="btn btn-secondary btn-sm" type="button">Cancel</button>
             <button id="saveBridgeSettingsBtn" class="btn btn-primary btn-sm" type="button">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PWA INSTALL MODAL -->
+    <div id="pwaInstallModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pwaInstallModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <img src="icons/icon.svg" alt="" width="36" height="36" style="border-radius:8px;" />
+            <div>
+              <h3 id="pwaInstallModalTitle">Install ADB Deck</h3>
+              <p class="muted" style="margin:2px 0 0;font-size:0.85rem;">Standalone Desktop &amp; Mobile App</p>
+            </div>
+          </div>
+          <button id="closePwaModalBtn" class="icon-btn" type="button" aria-label="Close">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <p style="margin:0;line-height:1.5;">
+            Install <strong>ADB Deck</strong> as a standalone app for instant launch from your taskbar or home screen, its own dedicated window, and offline shell caching.
+          </p>
+        </div>
+
+        <div class="modal-footer">
+          <button id="dismissPwaForeverBtn" class="btn btn-secondary btn-sm" type="button">Don't ask again</button>
+          <div class="btn-row">
+            <button id="dismissPwaNowBtn" class="btn btn-secondary btn-sm" type="button">Not now</button>
+            <button id="confirmPwaInstallBtn" class="btn btn-primary btn-sm" type="button">
+              <span class="material-symbols-outlined icon-sm" aria-hidden="true">install_desktop</span>
+              <span>Install Now</span>
+            </button>
           </div>
         </div>
       </div>
