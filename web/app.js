@@ -1099,10 +1099,11 @@ function updateConnectingUI() {
   const progressTrack = barEl.parentElement;
   let pct = 15;
 
-  if (state.manualConnecting) {
-    pct = 68;
+  if (state.manualConnecting || (state.pairing && state.pairing.status === "connecting")) {
+    pct = 72;
     heading.textContent = "Connecting";
-    subtitle.textContent = "Completing wireless ADB handshake...";
+    subtitle.textContent =
+      (state.pairing && state.pairing.message) || "Completing wireless ADB handshake...";
     emblem.className = "emblem-circle emblem-primary";
     emblemIcon.textContent = "sync";
     emblemIcon.classList.add("icon-spin");
@@ -1162,20 +1163,54 @@ function updateConnectingUI() {
 }
 
 function updateSuccessUI(overrideDeviceLabel) {
+  const emblem = document.getElementById("successEmblem");
+  const emblemIcon = document.getElementById("successEmblemIcon");
+  const heading = document.getElementById("successHeading");
   const textEl = document.getElementById("successDeviceText");
+  const bullets = document.getElementById("successBullets");
+  const fallbackBox = document.getElementById("successFallbackConnect");
+  const fallbackInput = document.getElementById("fallbackConnectAddr");
   const countPill = document.getElementById("successDeviceCountPill");
+
   const devices = getActiveDevices();
+  const isConnected = devices.length > 0 || Boolean(state.pairing && state.pairing.connected);
   const targetLabel =
     overrideDeviceLabel ||
-    (state.pairing && state.pairing.pairedAddr) ||
-    (devices[0] ? `${devices[0].model}` : "Your device");
+    (devices[0] ? `${devices[0].model} (${devices[0].serial})` : "") ||
+    (state.pairing && (state.pairing.connectedAddr || state.pairing.pairedAddr)) ||
+    "Your device";
 
-  if (textEl) {
-    textEl.textContent = `${targetLabel} is paired over Wi-Fi.`;
-  }
-  if (countPill) {
-    const count = Math.max(1, devices.length);
-    countPill.textContent = `${count} Linked`;
+  if (isConnected) {
+    if (emblem) emblem.className = "emblem-circle emblem-success";
+    if (emblemIcon) emblemIcon.textContent = "check_circle";
+    if (heading) heading.textContent = "Phone connected";
+    if (textEl) textEl.textContent = `${targetLabel} is connected over Wi-Fi.`;
+    if (bullets) bullets.classList.remove("hidden");
+    if (fallbackBox) fallbackBox.classList.add("hidden");
+    if (countPill) {
+      const count = devices.length || 1;
+      countPill.className = "pill-tag pill-tag-success";
+      countPill.textContent = `${count} Connected`;
+    }
+  } else {
+    if (emblem) emblem.className = "emblem-circle emblem-primary";
+    if (emblemIcon) emblemIcon.textContent = "wifi_find";
+    if (heading) heading.textContent = "Paired — Finish Connecting";
+    if (textEl) {
+      textEl.textContent =
+        (state.pairing && state.pairing.message) ||
+        "Pairing succeeded, but the Wireless Debugging connect port was not auto-discovered. Enter the IP:Port shown on your phone.";
+    }
+    if (bullets) bullets.classList.add("hidden");
+    if (fallbackBox) fallbackBox.classList.remove("hidden");
+    if (fallbackInput && !fallbackInput.value && state.pairing && state.pairing.pairedAddr) {
+      const ipOnly = state.pairing.pairedAddr.split(":")[0];
+      if (ipOnly) fallbackInput.value = `${ipOnly}:`;
+    }
+    if (countPill) {
+      countPill.className = "pill-tag pill-tag-neutral";
+      countPill.textContent = "0 Connected";
+    }
   }
 }
 
@@ -1272,7 +1307,12 @@ function renderPairing() {
   state.lastPairingKey = sessionKey;
   state.lastPairingStatus = state.pairing.status;
 
-  if (prevStatus === "waiting" && state.pairing.status === "paired") {
+  if (prevStatus === "waiting" && state.pairing.status === "connecting") {
+    updateConnectingUI();
+    if (state.activeTab === "pairing") {
+      setWizardStep(3);
+    }
+  } else if ((prevStatus === "waiting" || prevStatus === "connecting") && state.pairing.status === "paired") {
     updateConnectingUI();
     if (state.activeTab === "pairing") {
       setWizardStep(3);
@@ -1280,9 +1320,13 @@ function renderPairing() {
         if (state.activeTab === "pairing" && state.pairing && state.pairing.status === "paired") {
           setWizardStep(4);
         }
-      }, 650);
+      }, 500);
     }
-    toast(`Paired wirelessly: ${state.pairing.pairedAddr || "device connected"}`);
+    toast(
+      state.pairing.connected
+        ? `Connected wirelessly: ${state.pairing.connectedAddr || state.pairing.pairedAddr}`
+        : `Paired with ${state.pairing.pairedAddr || "device"} — finish connecting`
+    );
   } else if (state.wizardStep === 3) {
     updateConnectingUI();
   } else if (state.wizardStep === 4) {
@@ -1640,6 +1684,39 @@ document.getElementById("pairCodeBtn").addEventListener("click", async () => {
     toast(e.message);
   }
 });
+
+const fallbackConnectBtn = document.getElementById("fallbackConnectBtn");
+if (fallbackConnectBtn) {
+  fallbackConnectBtn.addEventListener("click", async () => {
+    const input = document.getElementById("fallbackConnectAddr");
+    const address = input ? input.value.trim() : "";
+    if (!address || !address.includes(":")) {
+      toast("Enter the phone's Wireless Debugging IP:Port (e.g. 192.168.86.22:41235)");
+      return;
+    }
+    state.manualConnecting = true;
+    setWizardStep(3);
+    try {
+      await api("/api/devices/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address }),
+      });
+      if (state.pairing) {
+        state.pairing.connected = true;
+        state.pairing.connectedAddr = address;
+      }
+      toast(`Connected to ${address}`);
+      setWizardStep(4);
+      updateSuccessUI(address);
+    } catch (e) {
+      toast(e.message);
+      setWizardStep(4);
+    } finally {
+      state.manualConnecting = false;
+    }
+  });
+}
 
 document.getElementById("connectBtn").addEventListener("click", async () => {
   const address = document.getElementById("connectAddr").value.trim();

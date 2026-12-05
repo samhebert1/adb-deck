@@ -2,7 +2,7 @@
    ADB Deck Service Worker (App Shell Cache — API & WebSocket Pass-Through)
    ========================================================================== */
 
-const CACHE_NAME = "adb-deck-shell-v6";
+const CACHE_NAME = "adb-deck-shell-v7";
 const APP_SHELL = [
   "./",
   "./style.css",

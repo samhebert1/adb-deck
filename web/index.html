@@ -421,16 +421,16 @@
                 <!-- STEP 4: SUCCESS -->
                 <div id="wizardStep4" class="wizard-step">
                   <div class="center-emblem">
-                    <div class="emblem-circle emblem-success">
-                      <span class="material-symbols-outlined icon-xl icon-filled" aria-hidden="true">check_circle</span>
+                    <div id="successEmblem" class="emblem-circle emblem-success">
+                      <span id="successEmblemIcon" class="material-symbols-outlined icon-xl icon-filled" aria-hidden="true">check_circle</span>
                     </div>
                     <div style="display:flex;flex-direction:column;gap:4px;max-width:420px;">
-                      <h3 style="font-size:24px;">Phone connected</h3>
+                      <h3 id="successHeading" style="font-size:24px;">Phone connected</h3>
                       <p id="successDeviceText" class="muted">Paired securely over local Wi-Fi.</p>
                     </div>
                   </div>
 
-                  <ul class="success-bullets">
+                  <ul id="successBullets" class="success-bullets">
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
                       <span>Wireless ADB active</span>
@@ -445,8 +445,16 @@
                     </li>
                   </ul>
 
+                  <div id="successFallbackConnect" class="manual-pair-panel hidden" style="margin-top:8px;">
+                    <strong style="font-size:14px;">Enter Wireless Debugging IP:Port to finish connecting</strong>
+                    <div class="form-row">
+                      <input id="fallbackConnectAddr" type="text" placeholder="192.168.1.20:41235" />
+                      <button id="fallbackConnectBtn" class="btn btn-primary btn-sm" type="button">Connect</button>
+                    </div>
+                  </div>
+
                   <footer class="wizard-footer">
-                    <span id="successDeviceCountPill" class="pill-tag pill-tag-success">1 Linked</span>
+                    <span id="successDeviceCountPill" class="pill-tag pill-tag-success">0 Linked</span>
                     <div class="btn-row">
                       <button id="wizardPairAnotherBtn" class="btn btn-secondary btn-sm" type="button">Pair Another</button>
                       <button id="wizardOpenDashboardBtn" class="btn btn-primary btn-sm" type="button">Open Dashboard</button>
