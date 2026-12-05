@@ -1013,7 +1013,15 @@ window.quickMirror = async (serial) => {
       await api("/api/scrcpy/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serial, maxSize: 1440, bitRate: "16M", stayAwake: true }),
+        body: JSON.stringify({
+          serial,
+          maxSize: 1440,
+          bitRate: "16M",
+          stayAwake: true,
+          lockPortrait: document.getElementById("scrcpyLockPortrait")
+            ? document.getElementById("scrcpyLockPortrait").checked
+            : true,
+        }),
       });
       toast("Launched scrcpy on host");
     }
@@ -1779,6 +1787,7 @@ document.getElementById("startScrcpyBtn").addEventListener("click", async () => 
         turnScreenOff: document.getElementById("scrcpyScreenOff").checked,
         alwaysOnTop: document.getElementById("scrcpyAlwaysOnTop").checked,
         noAudio: document.getElementById("scrcpyNoAudio").checked,
+        lockPortrait: document.getElementById("scrcpyLockPortrait").checked,
       }),
     });
     toast("Launched scrcpy mirror");

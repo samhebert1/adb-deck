@@ -17,6 +17,7 @@ type ScrcpyOptions struct {
 	TurnScreenOff bool   `json:"turnScreenOff"`     // Passes --turn-screen-off to keep physical display dark
 	AlwaysOnTop   bool   `json:"alwaysOnTop"`       // Passes --always-on-top to the host scrcpy window
 	NoAudio       bool   `json:"noAudio"`           // Passes --no-audio to mute audio forwarding
+	LockPortrait  bool   `json:"lockPortrait"`      // Passes --capture-orientation=@0 to lock portrait orientation
 }
 
 // ScrcpySession represents a running native scrcpy child process for a device.
@@ -60,6 +61,9 @@ func (e *Engine) StartScrcpy(opts ScrcpyOptions) (*ScrcpySession, error) {
 	}
 	if opts.NoAudio {
 		args = append(args, "--no-audio")
+	}
+	if opts.LockPortrait {
+		args = append(args, "--capture-orientation=@0")
 	}
 
 	cmd := exec.Command(e.ScrcpyPath, args...)
