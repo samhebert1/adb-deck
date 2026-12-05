@@ -226,3 +226,58 @@ func TestPrivateNetworkAccessPreflight(t *testing.T) {
 		t.Fatalf("expected empty Access-Control-Allow-Private-Network on 403, got %q", got)
 	}
 }
+
+func TestLoopbackSessionCookieAuth(t *testing.T) {
+	const token = "valid-secret-token-abcdef"
+	srv := newTestServer(token, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Same-origin loopback GET /api/session mints HttpOnly SameSite=Strict cookie
+	resp, err := http.Get(ts.URL + "/api/session")
+	if err != nil {
+		t.Fatalf("GET /api/session failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on loopback /api/session, got %d", resp.StatusCode)
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "adb_deck_session" {
+			sessionCookie = c
+			break
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatalf("expected adb_deck_session cookie from /api/session")
+	}
+	if !sessionCookie.HttpOnly || sessionCookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("expected HttpOnly SameSite=Strict cookie, got HttpOnly=%v SameSite=%v", sessionCookie.HttpOnly, sessionCookie.SameSite)
+	}
+
+	// Cookie authorizes /api/status without Bearer header or ?token=
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/status", nil)
+	req.AddCookie(sessionCookie)
+	authResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /api/status with session cookie failed: %v", err)
+	}
+	authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /api/status with session cookie, got %d", authResp.StatusCode)
+	}
+
+	// Cross-site request to /api/session is rejected with 403
+	evilReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/session", nil)
+	evilReq.Header.Set("Origin", "https://evil.example")
+	evilReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	evilResp, err := http.DefaultClient.Do(evilReq)
+	if err != nil {
+		t.Fatalf("GET /api/session cross-site failed: %v", err)
+	}
+	evilResp.Body.Close()
+	if evilResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-site /api/session, got %d", evilResp.StatusCode)
+	}
+}

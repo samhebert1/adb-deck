@@ -255,6 +255,19 @@ function setConnectionBadge(text, variant, iconName, ariaDescription) {
  * @param {RequestInit} [opts] Fetch options.
  * @returns {Promise<any>}
  */
+async function ensureLocalSession() {
+  if (!isLocalHostOrigin()) return false;
+  try {
+    const res = await fetch(`${getBridgeBaseUrl()}/api/session`, {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function api(path, opts = {}) {
   const headers = new Headers(opts.headers || {});
   if (state.token) {
@@ -262,7 +275,14 @@ async function api(path, opts = {}) {
   }
 
   const url = `${getBridgeBaseUrl()}${path}`;
-  const res = await fetch(url, { ...opts, headers });
+  let res = await fetch(url, { credentials: "same-origin", ...opts, headers });
+
+  if (res.status === 401 && isLocalHostOrigin() && !state.token) {
+    const refreshed = await ensureLocalSession();
+    if (refreshed) {
+      res = await fetch(url, { credentials: "same-origin", ...opts, headers });
+    }
+  }
 
   if (res.status === 401) {
     if (state.mode === "bridge") {
@@ -1715,7 +1735,14 @@ function isLocalHostOrigin() {
  * probes `/api/ping` briefly and falls back cleanly to WebUSB if no helper runs locally.
  */
 async function initConnectionMode() {
-  if (isLocalHostOrigin() || Boolean(state.token)) {
+  if (isLocalHostOrigin()) {
+    if (!state.token) {
+      await ensureLocalSession();
+    }
+    connectWS();
+    return;
+  }
+  if (Boolean(state.token)) {
     connectWS();
     return;
   }

@@ -113,6 +113,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Unauthenticated discovery endpoint (still enforces Origin allowlist)
 	mux.HandleFunc("/api/ping", s.withOriginCheck(s.handlePing))
+	// Same-origin loopback session bootstrap (mints HttpOnly SameSite=Strict cookie for local PWA)
+	mux.HandleFunc("/api/session", s.handleSession)
 
 	// Authenticated REST API routes
 	mux.HandleFunc("/api/status", s.withAuth(s.handleStatus))
@@ -132,9 +134,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/scrcpy/stop", s.withAuth(s.handleScrcpyStop))
 	mux.HandleFunc("/api/scrcpy/sessions", s.withAuth(s.handleScrcpySessions))
 
-	// Static Web UI (public so the frontend loads and can read ?token= or prompt)
+	// Static Web UI (public so the frontend loads; mints same-origin session cookie on loopback root)
 	if s.WebFS != nil {
-		mux.Handle("/", http.FileServer(http.FS(s.WebFS)))
+		fileServer := http.FileServer(http.FS(s.WebFS))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if (r.URL.Path == "/" || r.URL.Path == "/index.html") && s.AuthToken != "" && isLoopbackRequest(r) && !isCrossSiteRequest(r) {
+				s.setSessionCookie(w)
+			}
+			fileServer.ServeHTTP(w, r)
+		})
 	}
 
 	return mux
@@ -257,6 +265,62 @@ func (s *Server) checkOrigin(r *http.Request) bool {
 	return s.isOriginAllowed(origin, r)
 }
 
+func isLoopbackRequest(r *http.Request) bool {
+	if r == nil || r.RemoteAddr == "" {
+		return false
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+func isCrossSiteRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs == "cross-site" {
+		return true
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		if u, err := url.Parse(origin); err == nil && r.Host != "" && !strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter) {
+	if s.AuthToken == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "adb_deck_session",
+		Value:    s.AuthToken,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !isLoopbackRequest(r) || isCrossSiteRequest(r) {
+		writeErr(w, http.StatusForbidden, "same-origin loopback required")
+		return
+	}
+	s.setSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"authenticated": true,
+	})
+}
+
 func (s *Server) isAuthorized(r *http.Request) bool {
 	if s.AuthToken == "" {
 		return true
@@ -267,6 +331,11 @@ func (s *Server) isAuthorized(r *http.Request) bool {
 	}
 	if token == "" {
 		token = r.URL.Query().Get("token")
+	}
+	if token == "" {
+		if c, err := r.Cookie("adb_deck_session"); err == nil {
+			token = strings.TrimSpace(c.Value)
+		}
 	}
 	return subtle.ConstantTimeCompare([]byte(token), []byte(s.AuthToken)) == 1
 }
